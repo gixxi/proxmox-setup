@@ -170,7 +170,8 @@ apt-get dist-upgrade                                             # on PVE never 
   `uname -r`, `pveversion` and that the guests are back.
 - PVE runs the Proxmox kernel (`proxmox-kernel-*`), not Debian's. Compare it with the Proxmox
   security advisories (PSA), not with Debian's DSA versions. Example: CVE-2026-98432 is fixed in
-  `proxmox-kernel-7.0.14-25-pve` and later (PSA-2026-00080-1).
+  `proxmox-kernel-7.0.14-25-pve` and later (PSA-2026-00080-1). The nfsd pre-auth RCE
+  (PSA-2026-00103-1) needs `pve-manager` ≥ 9.2.29 plus the fixed kernel; check with `pveversion -v`.
 - Remove old kernels only after the new one has booted: `apt autoremove --purge`, then
   `proxmox-boot-tool kernel list` must still show the running kernel plus one fallback.
 - Every node runs the Rocklog firewall, profile `proxmox`:
