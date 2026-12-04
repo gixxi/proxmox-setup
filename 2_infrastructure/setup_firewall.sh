@@ -43,9 +43,17 @@
 #                           raw/PREROUTING, before conntrack, routing and the TCP stack (trigger of
 #                           CVE-2026-98432; legitimate TCP never carries IPv4 options). All profiles,
 #                           also covers forwarded traffic to containers/VMs that passes iptables.
+#   IPV6_FRAG_GUARD         yes|no; default yes. Drop every IPv6 packet carrying a Fragment header
+#                           (trigger of CVE-2026-139281, conntrack IPv6 reassembly lets fragments
+#                           bypass stateful rules). Needs nft: IPv6 defrag runs at netfilter priority
+#                           -400, before the raw table (-300), so ip6tables never sees the fragments.
+#                           The nft table "ip6 rocklog_frag" hooks prerouting at -450. Side effect:
+#                           fragmented IPv6 UDP (rare; large DNSSEC answers) is lost — resolvers fall
+#                           back to TCP/IPv4. Switch off once a fixed kernel runs.
 #
 # DESIGN
-#   Only our own chains are (re)written: ROCKLOG-RAW (raw table, IPv4), ROCKLOG-INPUT,
+#   Only our own chains are (re)written: ROCKLOG-RAW (raw table, IPv4), the nft table
+#   ip6 rocklog_frag (IPV6_FRAG_GUARD), ROCKLOG-INPUT,
 #   ROCKLOG-OUTPUT and DOCKER-USER, via iptables-restore --noflush. Docker's chains, the nat table
 #   and VM NAT are never touched. PREROUTING/INPUT/OUTPUT jump to our chains first; ROCKLOG-INPUT
 #   ends with DROP. Persistence is our own systemd unit (before docker.service), not
@@ -63,7 +71,7 @@ LEGACY_HOOK=/etc/network/if-pre-up.d/iptables
 CONFIRM_SECS=${CONFIRM_SECS:-60}
 SETTINGS=(PROFILE ADMIN_SOURCES MOSH_SOURCES OPEN_TCP ADMIN_TCP CLUSTER_SOURCES BASTION_SOURCES
           APP_CONTAINER_PORTS PUBLIC_CONTAINER_PORTS PUBLIC_IF SCAN_PORTS FORWARD_POLICY
-          TCP_IPOPT_GUARD)
+          TCP_IPOPT_GUARD IPV6_FRAG_GUARD)
 
 info() { echo "[firewall] $*"; }
 warn() { echo "[firewall] WARNING: $*" >&2; }
@@ -116,6 +124,7 @@ resolve_profile() {
     esac
     : "${CLUSTER_SOURCES=}" "${BASTION_SOURCES=}" "${APP_CONTAINER_PORTS=8080}"
     : "${PUBLIC_CONTAINER_PORTS=}" "${SCAN_PORTS=23,2323,5555}" "${FORWARD_POLICY=}" "${TCP_IPOPT_GUARD=yes}"
+    : "${IPV6_FRAG_GUARD=yes}"
     if [ -z "${PUBLIC_IF:-}" ]; then
         PUBLIC_IF=$(ip -o route show default 2>/dev/null | awk '{print $5; exit}')
     fi
@@ -131,6 +140,7 @@ resolve_profile() {
     done
     [[ ${FORWARD_POLICY} =~ ^(|DROP|ACCEPT)$ ]] || die "FORWARD_POLICY must be DROP, ACCEPT or empty"
     [[ ${TCP_IPOPT_GUARD} =~ ^(yes|no)$ ]] || die "TCP_IPOPT_GUARD must be yes or no"
+    [[ ${IPV6_FRAG_GUARD} =~ ^(yes|no)$ ]] || die "IPV6_FRAG_GUARD must be yes or no"
     [[ ${PUBLIC_IF} =~ ^[A-Za-z0-9._@-]*$ ]] || die "invalid PUBLIC_IF '$PUBLIC_IF'"
     if [ "$ADMIN_SOURCES" = any ]; then warn "SSH open to the whole internet (ADMIN_SOURCES=any)"; fi
 }
@@ -214,6 +224,21 @@ gen_rules() {
     echo "COMMIT"
 }
 
+# gen_frag_guard — nft input for IPV6_FRAG_GUARD (CVE-2026-139281). Priority -450 runs before
+# nf_defrag_ipv6 (-400); the leading "table"/"delete table" make the load idempotent and atomic.
+FRAG_TABLE="ip6 rocklog_frag"
+gen_frag_guard() {
+    echo "table $FRAG_TABLE"
+    echo "delete table $FRAG_TABLE"
+    echo "table $FRAG_TABLE {"
+    echo "    chain prerouting {"
+    echo "        type filter hook prerouting priority -450; policy accept;"
+    echo "        exthdr frag exists limit rate 6/minute log prefix \"FW-FRAG6-DROP \""
+    echo "        exthdr frag exists counter drop"
+    echo "    }"
+    echo "}"
+}
+
 # ---------------------------------------------------------------- apply
 have_v6() { [ -f /proc/net/if_inet6 ] && command -v ip6tables-restore >/dev/null; }
 families() { echo 4; if have_v6; then echo 6; fi; }
@@ -235,8 +260,20 @@ drop_raw_guard() {
     if iptables -t raw -F ROCKLOG-RAW 2>/dev/null; then iptables -t raw -X ROCKLOG-RAW; fi
 }
 
+drop_frag_guard() { if command -v nft >/dev/null; then nft delete table $FRAG_TABLE 2>/dev/null || true; fi; }
+
+apply_frag_guard() {
+    if [ "$IPV6_FRAG_GUARD" = no ] || ! have_v6; then drop_frag_guard; return 0; fi
+    if ! command -v nft >/dev/null; then
+        warn "IPV6_FRAG_GUARD=yes but nft is missing — CVE-2026-139281 NOT mitigated (apt install nftables)"
+        return 0
+    fi
+    gen_frag_guard | nft -f -
+}
+
 apply_rules() {
     local f t
+    apply_frag_guard
     for f in $(families); do
         t=$(ipt "$f")
         gen_rules "$f" | "$t-restore" --noflush
@@ -251,7 +288,7 @@ apply_rules() {
     done
 }
 
-ROLLBACK_FILES=() UFW_WAS_ACTIVE=no
+ROLLBACK_FILES=() FRAG_ROLLBACK="" UFW_WAS_ACTIVE=no
 rollback() {
     trap - HUP INT TERM
     warn "rolling back to the previous ruleset"
@@ -259,6 +296,8 @@ rollback() {
     for f in $(families); do "$(ipt "$f")-restore" < "${ROLLBACK_FILES[$i]}"; i=$((i + 1)); done
     # iptables-restore only replaces the tables in the backup; raw is absent if it wasn't loaded
     grep -q '^\*raw' "${ROLLBACK_FILES[0]}" || drop_raw_guard
+    drop_frag_guard
+    if [ -s "${FRAG_ROLLBACK:-}" ]; then nft -f "$FRAG_ROLLBACK"; fi
     if [ "$UFW_WAS_ACTIVE" = yes ]; then ufw --force enable >/dev/null && info "ufw re-enabled"; fi
     die "not confirmed — previous ruleset restored"
 }
@@ -329,6 +368,8 @@ cmd_status() {
         if [ "$f" = 4 ]; then
             "$t" -t raw -S PREROUTING | head -2
             "$t" -t raw -L ROCKLOG-RAW -nv --line-numbers 2>/dev/null || echo "(ROCKLOG-RAW missing — TCP_IPOPT_GUARD off or not applied)"
+        else
+            nft list table $FRAG_TABLE 2>/dev/null || echo "(nft table $FRAG_TABLE missing — IPV6_FRAG_GUARD off, not applied or nft missing)"
         fi
         "$t" -S INPUT | head -3; "$t" -S OUTPUT | head -2
         "$t" -L ROCKLOG-INPUT -nv --line-numbers 2>/dev/null || echo "(ROCKLOG-INPUT missing)"
@@ -361,6 +402,9 @@ cmd_profile() {
         local f
         for f in 4 6; do
             echo "### $(ipt "$f")-restore --noflush"; gen_rules "$f"
+            if [ "$f" = 6 ] && [ "$IPV6_FRAG_GUARD" = yes ]; then
+                echo "### nft -f - (IPV6_FRAG_GUARD, only on hosts with IPv6)"; gen_frag_guard
+            fi
             echo "### then: $([ "$f" = 4 ] && [ "$TCP_IPOPT_GUARD" = yes ] && echo "raw PREROUTING -> ROCKLOG-RAW, ")INPUT/OUTPUT jump to ROCKLOG-INPUT/ROCKLOG-OUTPUT at position 1, INPUT policy DROP${FORWARD_POLICY:+, FORWARD policy $FORWARD_POLICY}"
         done
         return
@@ -379,6 +423,10 @@ cmd_profile() {
         "$(ipt "$f")-save" > "$BACKUP_DIR/$ts.v$f"
         ROLLBACK_FILES+=("$BACKUP_DIR/$ts.v$f")
     done
+    if command -v nft >/dev/null; then
+        FRAG_ROLLBACK=$BACKUP_DIR/$ts.nft6
+        nft list table $FRAG_TABLE > "$FRAG_ROLLBACK" 2>/dev/null || : > "$FRAG_ROLLBACK"
+    fi
     info "previous ruleset saved to $BACKUP_DIR/$ts.v*"
 
     if [ "$DISABLE_UFW" = yes ] && command -v ufw >/dev/null && ufw status | grep -q 'Status: active'; then

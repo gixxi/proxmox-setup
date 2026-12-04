@@ -105,7 +105,18 @@ Settings are stored in `/etc/rocklog-firewall.conf`; see the header of `setup_fi
 
 All profiles also drop IPv4 TCP packets carrying IP options in `raw`/`PREROUTING` (chain
 `ROCKLOG-RAW`, log prefix `FW-IPOPT-DROP`) — the trigger of CVE-2026-98432; switch off with
-`TCP_IPOPT_GUARD=no`. Rules added by hand with `iptables …` are **not** persistent: the systemd unit
+`TCP_IPOPT_GUARD=no`.
+
+On hosts with IPv6, all profiles also drop **every IPv6 packet carrying a Fragment header** (nft table
+`ip6 rocklog_frag`, prerouting priority −450, log prefix `FW-FRAG6-DROP`): the trigger of
+CVE-2026-139281, where conntrack's IPv6 reassembly lets crafted fragments bypass the stateful rules.
+It has to be nft: IPv6 defragmentation runs at netfilter priority −400, before the `raw` table
+(−300), so an `ip6tables` rule would only ever see the already reassembled packet. Requires the
+`nftables` package (installed by default on Debian; the script warns if `nft` is missing). Side
+effect: fragmented IPv6 UDP is lost — in practice only large DNSSEC answers, which resolvers retry
+over TCP/IPv4. Switch off with `IPV6_FRAG_GUARD=no` once every host runs a fixed kernel.
+
+Rules added by hand with `iptables …` are **not** persistent: the systemd unit
 only rebuilds the script's own chains and `netfilter-persistent` is disabled on purpose. Put
 permanent rules into `setup_firewall.sh`, then on each host re-run it with `--install` (or copy the
 script to `/usr/local/sbin/rocklog-firewall` and run `rocklog-firewall apply`).
@@ -130,6 +141,7 @@ cmp /usr/local/sbin/rocklog-firewall /path/to/proxmox-setup/2_infrastructure/set
 |---|---|---|
 | `-A PREROUTING -j ROCKLOG-RAW` | first rule after `-P PREROUTING ACCEPT` | `rocklog-firewall apply` |
 | `Chain ROCKLOG-RAW` | 2 rules: `LOG … FW-IPOPT-DROP`, `DROP` | `rocklog-firewall apply` |
+| `table ip6 rocklog_frag` *(ip6tables section, hosts with IPv6)* | chain `prerouting … priority -450`, rules `log … FW-FRAG6-DROP` and `counter … drop` | `apt install nftables`, `rocklog-firewall apply` |
 | `-P INPUT DROP` | exactly this | `rocklog-firewall apply` |
 | `-A INPUT -j ROCKLOG-INPUT` | first rule after the policy | `rocklog-firewall apply` |
 | `Chain ROCKLOG-INPUT`, last rule | `DROP` with no conditions | `rocklog-firewall apply` |
@@ -195,6 +207,21 @@ iptables -t raw -L ROCKLOG-RAW -nv                        # DROP counter +3
   The guard is untested, not broken; repeat from another network.
 
 Probes in daily operation show up as `FW-IPOPT-DROP` in `journalctl -k`.
+
+#### Check 4 — IPv6 fragment guard (CVE-2026-139281), hosts with a public IPv6 address
+
+From outside, over IPv6, send an ICMPv6 echo larger than the path MTU so that it leaves fragmented:
+
+```bash
+ping -6 -c 3 -s 100  <public IPv6>    # baseline: replies
+ping -6 -c 3 -s 3000 <public IPv6>    # expected: no replies (sender fragments, host drops)
+
+# on the host, before and after:
+nft list table ip6 rocklog_frag       # counter on the drop rule +6 (2 fragments per echo)
+```
+
+- **No reply to the large ping and the counter rises:** guard works.
+- **Replies to the large ping:** guard not active; go back to check 1.
 
 ## Install necessary tools
 
