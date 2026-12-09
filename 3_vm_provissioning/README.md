@@ -69,7 +69,8 @@ Application VMs disable nginx (the bastion terminates TLS) and get the `app-vm` 
 - SSH only from `ADMIN_SOURCES`
 - containers reachable only from the bastion (`BASTION_SOURCES`) on the app port 8080 (httpkit)
 - nREPL (4050 → 18080-18090) and CouchDB (5984 → 28080-28090) are **not** reachable over the
-  network at all: the Makefile (`../lib/vlic_runner_makefile.sh`) binds them to 127.0.0.1.
+  network at all: the Makefile (`../lib/vlic_runner_makefile.sh`) binds them to 127.0.0.1. Instances on docker compose
+  (`create_instance.sh`, `../lib/vlic_instance.sh`) bind nREPL to 127.0.0.1 and publish no CouchDB port at all.
   Use an SSH tunnel: `ssh -L 18080:127.0.0.1:18080 root@<vm>`
 
 Both nREPL and CouchDB 1.x without admin are remote code execution; the former
