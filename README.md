@@ -174,6 +174,8 @@ apt-get dist-upgrade                                             # on PVE never 
   (PSA-2026-00103-1) needs `pve-manager` ≥ 9.2.29 plus the fixed kernel; check with `pveversion -v`.
 - Remove old kernels only after the new one has booted: `apt autoremove --purge`, then
   `proxmox-boot-tool kernel list` must still show the running kernel plus one fallback.
+- Before and after the window: `6_operations/security_status.sh --refresh` shows pending security
+  upgrades, a pending reboot, `pve-manager`/kernel minimums and the firewall guards (see `SECURITY.md`).
 - Every node runs the Rocklog firewall, profile `proxmox`:
   `2_infrastructure/setup_firewall.sh proxmox --install` (see `2_infrastructure/README.md`).
 
