@@ -3,6 +3,7 @@
 #
 # Usage: ./create_instance.sh <vm_ip> <instance> <vlic_port> <xmx> [cores] [image]
 #   e.g. ./create_instance.sh 10.0.0.21 hartrodt 8085 22g 12 gixxi/vlic:24.01-SNAPSHOT-20261208-1530-1a2b3c4
+#   test system from a production dump: VLIC_CUT_OFF=true VLIC_URL_PREFIX=https://test-x.planet-rocklog.com ./create_instance.sh …
 #
 # Renders compose.yml, .env, deploy.sh, backup.sh and import-legacy.sh (../lib/vlic_instance.sh) locally and copies them to
 # root@<vm_ip>:/var/vlic/instances/<instance>. The app port is published on <vm_ip> (the bastion's nginx proxies to
@@ -16,7 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/vlic_instance.sh"
 
 if [ $# -lt 4 ] || [ $# -gt 6 ]; then
-    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
 fi
 IP=$1 INSTANCE=$2 PORT=$3 XMX=$4 CORES=${5:-4} IMAGE=${6:-gixxi/vlic:CHANGEME}
@@ -25,7 +26,8 @@ DIR=/var/vlic/instances/$INSTANCE
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 create_vlic_instance "$work/$INSTANCE" INSTANCE="$INSTANCE" VLIC_PORT="$PORT" XMX="$XMX" CORES="$CORES" \
-    APP_BIND="$IP" IMAGE="$IMAGE" SWAP_HEADROOM_GB=8
+    APP_BIND="$IP" IMAGE="$IMAGE" SWAP_HEADROOM_GB=8 \
+    VLIC_URL_PREFIX="${VLIC_URL_PREFIX:-}" VLIC_CUT_OFF="${VLIC_CUT_OFF:-}"
 
 if ssh "root@$IP" "test -e $DIR/.env"; then
     echo "$DIR exists on $IP - edit its .env instead" >&2; exit 1

@@ -3,6 +3,7 @@
 #
 # Usage: ./2_create_instance.sh <instance> <vlic_port> <xmx> [cores] [image]
 #        VLIC_INSTANCES_DIR=/path ./2_create_instance.sh …     (default: /var/vlic/instances)
+#        test system from a production dump: VLIC_CUT_OFF=true VLIC_URL_PREFIX=https://test-x.planet-rocklog.com ./2_create_instance.sh …
 #
 # Writes compose.yml, .env, deploy.sh, backup.sh and import-legacy.sh (../lib/vlic_instance.sh) to $VLIC_INSTANCES_DIR/<instance>. nginx runs locally and
 # proxies to 127.0.0.1:<port>, so every port is published on loopback only. Refuses an instance that exists already.
@@ -15,14 +16,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/vlic_instance.sh"
 
 if [ $# -lt 3 ] || [ $# -gt 5 ]; then
-    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
 fi
 INSTANCE=$1 PORT=$2 XMX=$3 CORES=${4:-8} IMAGE=${5:-gixxi/vlic:CHANGEME}
 DIR="${VLIC_INSTANCES_DIR:-/var/vlic/instances}/$INSTANCE"
 
 create_vlic_instance "$DIR" INSTANCE="$INSTANCE" VLIC_PORT="$PORT" XMX="$XMX" CORES="$CORES" \
-    APP_BIND=127.0.0.1 IMAGE="$IMAGE" SWAP_HEADROOM_GB=4
+    APP_BIND=127.0.0.1 IMAGE="$IMAGE" SWAP_HEADROOM_GB=4 \
+    VLIC_URL_PREFIX="${VLIC_URL_PREFIX:-}" VLIC_CUT_OFF="${VLIC_CUT_OFF:-}"
 
 echo "instance $INSTANCE created in $DIR (all ports on 127.0.0.1: app $PORT, nREPL 1$PORT)"
 echo ""
