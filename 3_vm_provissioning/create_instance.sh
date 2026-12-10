@@ -4,7 +4,7 @@
 # Usage: ./create_instance.sh <vm_ip> <instance> <vlic_port> <xmx> [cores] [image]
 #   e.g. ./create_instance.sh 10.0.0.21 hartrodt 8085 22g 12 gixxi/vlic:24.01-SNAPSHOT-20261208-1530-1a2b3c4
 #
-# Renders compose.yml and .env (../lib/vlic_instance.sh) locally and copies them to
+# Renders compose.yml, .env, deploy.sh, backup.sh and import-legacy.sh (../lib/vlic_instance.sh) locally and copies them to
 # root@<vm_ip>:/var/vlic/instances/<instance>. The app port is published on <vm_ip> (the bastion's nginx proxies to
 # <vm_ip>:<port>); nREPL on 127.0.0.1:1<port> only. Refuses an instance that exists already.
 # The VM needs read access to the private Docker Hub repo once: docker login -u <user> (an access token, read-only).
@@ -38,5 +38,6 @@ echo "✓ instance $INSTANCE created on $IP:$DIR"
 echo "  app $IP:$PORT (bastion target), nREPL 127.0.0.1:1$PORT"
 echo ""
 echo "  ssh root@$IP 'cd $DIR && docker compose up -d && docker compose logs -f'"
+echo "  later releases: ssh root@$IP '$DIR/deploy.sh <tag> -m why --now'   backup: '$DIR/backup.sh'"
 [ "$IMAGE" = gixxi/vlic:CHANGEME ] && echo "  set IMAGE in $DIR/.env first"
 echo "  nREPL from your machine: ssh -L 1$PORT:127.0.0.1:1$PORT root@$IP, then connect to localhost:1$PORT"

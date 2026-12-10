@@ -17,13 +17,21 @@ docker compose project each, without supervisor and without the Makefile. Genera
 ../public_cloud_vm_provisioning/2_create_instance.sh <instance> <port> <xmx> [cores] [image]
 ```
 
-This creates `/var/vlic/instances/<instance>/` with `compose.yml` (generated, the same everywhere), `.env` (image, ports,
-heap, cores, memory limits, app arguments; mode 600) and the volume directories `data/`, `tmp/vlic/`, `ssh/` and `log/`.
+This creates `/var/vlic/instances/<instance>/` with `compose.yml`, `deploy.sh`, `backup.sh` and `import-legacy.sh` (generated, the same
+everywhere), `.env` (image, ports, heap, cores, memory limits, app arguments; mode 600) and the volume directories
+`data/`, `tmp/vlic/`, `ssh/` and `log/`. Refresh the generated files of an existing instance (`.env` and data
+untouched): `../3_vm_provissioning/refresh_instance.sh <vm_ip> <instance>`, or on a single public host
+`. ../lib/vlic_instance.sh && refresh_vlic_compose /var/vlic/instances/<instance>`.
 Once per host, give it read access to the private image: `docker login -u <user>` with a read-only access token.
 
 ```bash
 cd /var/vlic/instances/<instance>
-docker compose up -d          # start; deploy = new IMAGE in .env + up -d; rollback = the old IMAGE
+docker compose up -d          # start / apply a changed .env
+./deploy.sh <tag> -m "why" --now    # deploy a release: pull, IMAGE + history line in .env, restart, wait for READY
+./deploy.sh --history               # running image and deploy history; rollback = ./deploy.sh <previous tag> --now
+./backup.sh                   # data/rocksdb -> ../<instance>-rocksdb-<ts>.tgz (graceful stop + start; --pause: online)
+./backup.sh --list | --restore <tgz>
+./import-legacy.sh [<old>]    # migration from the old runner: its tmp/vlic and JWT key into this instance (both stopped)
 docker compose logs -f
 docker compose stop           # graceful: the JVM drains the eviction queues (stop_grace_period 120s)
 docker compose exec vlic vlic-cli colls     # maintenance CLI (see rocklog-vlic doc/devops/docker.md)

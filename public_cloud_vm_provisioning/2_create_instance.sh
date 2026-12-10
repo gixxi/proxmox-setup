@@ -4,7 +4,7 @@
 # Usage: ./2_create_instance.sh <instance> <vlic_port> <xmx> [cores] [image]
 #        VLIC_INSTANCES_DIR=/path ./2_create_instance.sh …     (default: /var/vlic/instances)
 #
-# Writes compose.yml and .env (../lib/vlic_instance.sh) to $VLIC_INSTANCES_DIR/<instance>. nginx runs locally and
+# Writes compose.yml, .env, deploy.sh, backup.sh and import-legacy.sh (../lib/vlic_instance.sh) to $VLIC_INSTANCES_DIR/<instance>. nginx runs locally and
 # proxies to 127.0.0.1:<port>, so every port is published on loopback only. Refuses an instance that exists already.
 # The host needs read access to the private Docker Hub repo once: docker login -u <user> (an access token, read-only).
 
@@ -28,4 +28,5 @@ echo "instance $INSTANCE created in $DIR (all ports on 127.0.0.1: app $PORT, nRE
 echo ""
 [ "$IMAGE" = gixxi/vlic:CHANGEME ] && echo "  set IMAGE in $DIR/.env first"
 echo "  cd $DIR && docker compose up -d && docker compose logs -f"
+echo "  later releases: $DIR/deploy.sh <tag> -m why --now   backup: $DIR/backup.sh"
 echo "  nREPL from your machine: ssh -L 1$PORT:127.0.0.1:1$PORT <host>, then connect to localhost:1$PORT"
