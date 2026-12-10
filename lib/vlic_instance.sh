@@ -51,6 +51,9 @@ services:
       XMX: "${XMX}"
       VLIC_ARGS: "${VLIC_ARGS:-}"
       JAVA_OPTS: "${JAVA_OPTS:-}"
+      VLIC_URL_PREFIX: "${VLIC_URL_PREFIX:-}"
+      VLIC_WSS_ENDPOINT: "${VLIC_WSS_ENDPOINT:-}"
+      VLIC_CUT_OFF: "${VLIC_CUT_OFF:-}"
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
     volumes:
@@ -72,11 +75,12 @@ COMPOSE
 }
 
 # render_vlic_env INSTANCE=name VLIC_PORT=n XMX=<n>g CORES=n [APP_BIND=ipv4] [IMAGE=repo:tag] [SWAP_HEADROOM_GB=n]
-#                 [HEAP_HEADROOM_GB=n] [VLIC_ARGS=...]
+#                 [HEAP_HEADROOM_GB=n] [VLIC_ARGS=...] [VLIC_URL_PREFIX=https://...] [VLIC_CUT_OFF=true|false]
 # Writes the .env of an instance to stdout. Memory as the old Makefile computed it: limit Xmx + HEAP_HEADROOM (2g),
 # reservation Xmx + 1g, swap limit Xmx + HEAP_HEADROOM + SWAP_HEADROOM (8g).
 render_vlic_env() {
     local instance="" port="" xmx="" cores="" app_bind=127.0.0.1 image="gixxi/vlic:CHANGEME" swap=8 headroom=2 args="" kv
+    local url_prefix="" cut_off=""
     for kv in "$@"; do
         case "$kv" in
             INSTANCE=*)         instance=${kv#*=} ;;
@@ -88,6 +92,8 @@ render_vlic_env() {
             SWAP_HEADROOM_GB=*) swap=${kv#*=} ;;
             HEAP_HEADROOM_GB=*) headroom=${kv#*=} ;;
             VLIC_ARGS=*)        args=${kv#*=} ;;
+            VLIC_URL_PREFIX=*)  url_prefix=${kv#*=} ;;
+            VLIC_CUT_OFF=*)     cut_off=${kv#*=} ;;
             *) echo "render_vlic_env: unknown option '$kv'" >&2; return 2 ;;
         esac
     done
@@ -98,6 +104,8 @@ render_vlic_env() {
     [[ $swap =~ ^[0-9]+$ && $headroom =~ ^[0-9]+$ ]] || { echo "SWAP_HEADROOM_GB / HEAP_HEADROOM_GB must be numbers" >&2; return 2; }
     [[ $app_bind =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "APP_BIND must be an IPv4 address: '$app_bind'" >&2; return 2; }
     [[ $image =~ ^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?$ ]] || { echo "IMAGE looks wrong: '$image'" >&2; return 2; }
+    [[ -z $url_prefix || $url_prefix =~ ^https?://[^[:space:]/]+(/[^[:space:]]*)?$ ]] || { echo "VLIC_URL_PREFIX must be http(s)://host[/path]: '$url_prefix'" >&2; return 2; }
+    [[ -z $cut_off || $cut_off == true || $cut_off == false ]] || { echo "VLIC_CUT_OFF must be true or false: '$cut_off'" >&2; return 2; }
     if [ "$app_bind" = 0.0.0.0 ]; then
         echo "WARNING: APP_BIND=0.0.0.0 publishes the app port on every interface; Docker bypasses the host firewall." >&2
     fi
@@ -124,6 +132,16 @@ MEMSWAP_LIMIT=$((heap + headroom + swap))g
 # exactly one start, then empty it and \`docker compose up -d\` again.
 VLIC_ARGS=$args
 JAVA_OPTS=
+
+# system config, written into the database at every start (empty: the database stays as it is) - rocklog-vlic
+# doc/devops/docker.md 2.1. For a TEST system made from a production dump: its own URL, and the cut-off ON
+# (no mails, API endpoints, file import/export, cerberus).
+#   VLIC_URL_PREFIX=https://test-<customer>.planet-rocklog.com   config/system :general :url-prefix
+#   VLIC_WSS_ENDPOINT=                                            default with VLIC_URL_PREFIX: wss://<host>/autobahn
+#   VLIC_CUT_OFF=true                                             config/cut-off :enabled - true holds from the JVM start on
+VLIC_URL_PREFIX=$url_prefix
+VLIC_WSS_ENDPOINT=
+VLIC_CUT_OFF=$cut_off
 ENV
 }
 
