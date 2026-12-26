@@ -114,7 +114,9 @@ It has to be nft: IPv6 defragmentation runs at netfilter priority −400, before
 (−300), so an `ip6tables` rule would only ever see the already reassembled packet. Requires the
 `nftables` package (installed by default on Debian; the script warns if `nft` is missing). Side
 effect: fragmented IPv6 UDP is lost — in practice only large DNSSEC answers, which resolvers retry
-over TCP/IPv4. Switch off with `IPV6_FRAG_GUARD=no` once every host runs a fixed kernel.
+over TCP/IPv4. Switch off with `IPV6_FRAG_GUARD=no` once every host runs a fixed kernel (Debian 13
+≥ 6.12.122-1, Debian 12 ≥ 6.1.195-1, DSA-6716-1; Proxmox ≥ 7.0.14-31-pve; `6_operations/security_status.sh`
+checks the running kernel).
 
 Rules added by hand with `iptables …` are **not** persistent: the systemd unit
 only rebuilds the script's own chains and `netfilter-persistent` is disabled on purpose. Put
