@@ -12,6 +12,8 @@
 # What it checks, and why (rows in SECURITY.md):
 #   - pending upgrades, security pocket first                    #16 #17 #19 #24
 #   - running kernel = newest installed, reboot-required          #16 #19 #22 #24
+#   - running kernel >= fixed version: Proxmox kernel on nodes,
+#     Debian kernel (DSA-6716-1, CVE-2026-139281) elsewhere       #16 #22 #24
 #   - apt version (CVE-2026-109518)                               #17
 #   - pve-manager >= 9.2.29 on Proxmox nodes (PSA-2026-00103-1)   #23
 #   - Rocklog firewall active; IPv6 fragment guard on hosts with a
@@ -23,7 +25,7 @@ set -uo pipefail
 REFRESH=no
 case "${1:-}" in
     --refresh) REFRESH=yes ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     "") ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 64 ;;
 esac
@@ -32,7 +34,15 @@ esac
 MIN_APT_13=3.0.4          # DSA-6607-1
 MIN_APT_12=2.6.2          # DLA-4880-1
 MIN_PVE_MANAGER=9.2.29    # PSA-2026-00103-1
-MIN_PVE_KERNEL=7.0.14-25  # PSA-2026-00080-1
+MIN_PVE_KERNEL=7.0.14-31  # CVE-2026-139281 (Proxmox staff, forum); 7.0.14-25 covered PSA-2026-00080-1
+# Debian kernels, by upstream series of the running kernel (DSA-6716-1, CVE-2026-139281).
+# The trailing "~" also accepts the bookworm backport build 6.12.122-1~deb12u1.
+MIN_DEB_KERNEL_6_12=6.12.122-1~   # trixie, and bookworm's linux-6.12
+MIN_DEB_KERNEL_6_1=6.1.195-1      # bookworm
+
+# Overridable for tests only (6_operations/test/security_status_test.sh).
+OS_RELEASE=${SECURITY_STATUS_OS_RELEASE:-/etc/os-release}
+BOOT_DIR=${SECURITY_STATUS_BOOT_DIR:-/boot}
 
 FAILS=0 WARNS=0
 ok()   { printf '  OK    %s\n' "$*"; }
@@ -46,7 +56,8 @@ pkg_ver() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null; }
 [ "$(id -u)" -eq 0 ] || echo "note: not root — firewall and some package checks will be incomplete" >&2
 have dpkg || { echo "dpkg not found: this script is for Debian/Proxmox hosts" >&2; exit 64; }
 
-. /etc/os-release
+# shellcheck source=/dev/null
+. "$OS_RELEASE"
 DEB_MAJOR=${VERSION_ID%%.*}
 IS_PVE=no; have pveversion && IS_PVE=yes
 
@@ -99,9 +110,9 @@ if [ $IS_PVE = yes ]; then
     # 7.0.14-30-pve -> 7.0.14-30
     rv=${run%-pve}
     ver_ge "$rv" "$MIN_PVE_KERNEL" && ok "running Proxmox kernel $run" \
-        || fail "running Proxmox kernel $run < $MIN_PVE_KERNEL-pve (PSA-2026-00080-1)"
+        || fail "running Proxmox kernel $run < $MIN_PVE_KERNEL-pve (CVE-2026-139281, PSA-2026-00080-1)"
 fi
-newest=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||' | sort -V | tail -1)
+newest=$(ls "$BOOT_DIR"/vmlinuz-* 2>/dev/null | sed 's|.*/vmlinuz-||' | sort -V | tail -1)
 if [ -n "$newest" ] && [ "$newest" != "$run" ]; then
     fail "running $run, newest installed $newest — reboot needed"
 elif [ -e /var/run/reboot-required ]; then
@@ -112,7 +123,20 @@ fi
 if [ $IS_PVE = no ]; then
     # uname -v on Debian ends with "Debian 6.12.118-1 (2026-11-22)"
     dv=$(uname -v | sed -n 's/.*Debian \([^ ]*\).*/\1/p')
-    info "Debian kernel package ${dv:-unknown}; CVE-2026-139281 is unfixed in 12/13 as of 2026-12-08 — the fragment guard below is the mitigation"
+    case $dv in
+        6.12.*) min_k=$MIN_DEB_KERNEL_6_12 ;;
+        6.1.*)  min_k=$MIN_DEB_KERNEL_6_1 ;;
+        *)      min_k= ;;
+    esac
+    if [ -z "$dv" ]; then
+        warn "running kernel is not a Debian build (uname -v) — check CVE-2026-139281 by hand"
+    elif [ -z "$min_k" ]; then
+        warn "Debian kernel $dv: no minimum known for this series — check the tracker for CVE-2026-139281"
+    elif ver_ge "$dv" "$min_k"; then
+        ok "running Debian kernel $dv (CVE-2026-139281, DSA-6716-1)"
+    else
+        fail "running Debian kernel $dv < ${min_k%\~} (CVE-2026-139281, DSA-6716-1) — apt-get full-upgrade, reboot"
+    fi
 fi
 
 echo "-- firewall"
@@ -124,7 +148,9 @@ fi
 if systemctl is-active --quiet ufw 2>/dev/null; then
     warn "ufw still active (does not see Docker ports) — apt purge ufw after the firewall rollout"
 fi
-if have iptables && iptables -t raw -S PREROUTING 2>/dev/null | grep -q ROCKLOG-RAW; then
+# grep -q reads from a here-string, not a pipe: with pipefail, grep -q closing the pipe early could
+# fail the writer with SIGPIPE and turn a match into a false FAIL.
+if have iptables && grep -q ROCKLOG-RAW <<<"$(iptables -t raw -S PREROUTING 2>/dev/null)"; then
     ok "IPv4 TCP IP-options guard (ROCKLOG-RAW, CVE-2026-98432)"
 else
     fail "ROCKLOG-RAW missing in raw/PREROUTING (CVE-2026-98432)"
@@ -157,9 +183,10 @@ echo "-- listening TCP on non-loopback addresses"
 if have ss; then
     ss -Hltnp 2>/dev/null | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ {print $4, $6}' \
         | sed 's/users:((\("[^"]*"\).*/\1/' | sort -u | sed 's/^/          /'
-    ss -Hltn 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):(2049|111)$' \
+    listen=$(ss -Hltn 2>/dev/null | awk '{print $4}')
+    grep -Eq '^(0\.0\.0\.0|\*|\[::\]):(2049|111)$' <<<"$listen" \
         && info "NFS/rpcbind listening on all interfaces — the firewall must restrict them to CLUSTER_SOURCES"
-    ss -Hltn 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):(5432|543[0-9]|4050|5984)$' \
+    grep -Eq '^(0\.0\.0\.0|\*|\[::\]):(5432|543[0-9]|4050|5984)$' <<<"$listen" \
         && fail "database/admin port (Postgres, nREPL 4050, CouchDB 5984) bound to all interfaces"
 fi
 
