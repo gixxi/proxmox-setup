@@ -19,12 +19,33 @@ docker run --rm local-agentic:latest vibe-version
 
 ## Spawn (operator host)
 
-From this directory, with sibling checkouts `proxmox-setup` and `mistral-workflows`:
+`spawn_local_agent.sh` resolves `mistral-workflows` automatically:
+
+1. `$MISTRAL_WORKFLOWS_ROOT` if set
+2. `<proxmox-setup>/mistral-workflows` (nested checkout)
+3. sibling `<parent>/mistral-workflows`
+
+**Christian (macOS)** — nested layout:
 
 ```bash
+cd /Users/gix/development/proxmox-setup/docker-only/agentic
+# or: cd ~/develop/proxmox-setup/docker-only/agentic
 chmod +x spawn_local_agent.sh
-./spawn_local_agent.sh --ident local-dev
+./spawn_local_agent.sh --ident local-dev --detach
 ```
+
+With secrets (create under nested `mistral-workflows/tmp/.env/` first):
+
+```bash
+./spawn_local_agent.sh --ident local-dev --detach \
+  --env-file /Users/gix/development/proxmox-setup/mistral-workflows/tmp/.env/local-dev.env \
+  --sa-key-file /Users/gix/development/proxmox-setup/mistral-workflows/tmp/.env/local-dev-google-sa.json
+```
+
+Sibling layout (`~/develop/mistral-workflows` next to `~/develop/proxmox-setup`) needs no `--env-file` overrides when `local-dev.env` exists in the default paths.
+
+After start, logs show the **healthcheck** block (Mistral key presence, optional API ping, GCP mount, cron file).
+Manual check: `docker exec agentic-local-dev /usr/local/bin/entrypoint.sh healthcheck`
 
 ### Secret files (not in git)
 
@@ -52,4 +73,5 @@ Install-only builds and `vibe-version` do not need these files. `spawn_local_age
 - `--env-file`, `--sa-key-file`, `--workflows-dir`, `--workload-file`
 - `--detach` — background container
 - `IMAGE_NAME` — override image tag (default `local-agentic:latest`)
-- `MISTRAL_WORKFLOWS_ROOT` — if repos are not siblings of `proxmox-setup`
+- `MISTRAL_WORKFLOWS_ROOT` — override auto-detection
+- Container CMD `healthcheck` — run `/workflows/scripts/healthcheck.sh` without starting supervisor
