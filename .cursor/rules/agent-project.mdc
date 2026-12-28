@@ -1,0 +1,25 @@
+---
+description: Two-repo agent project hub, runbooks, and OPTIONS updates on CRs
+alwaysApply: true
+---
+
+# Agent project (proxmox-setup + mistral-workflows)
+
+1. Read [AGENTS.md](../../AGENTS.md) — points to [mistral-workflows/AGENTS.md](https://github.com/lambdaroyal/mistral-workflows/blob/main/AGENTS.md) for stack orchestration.
+2. Read ticket/plan rules in **both** repos:
+   - `design/rules/TICKET_HOW_TO.mdc` (this repo)
+   - `design/rules/TICKET_HOW_TO.mdc` in sibling **mistral-workflows**
+3. Tickets only from `design/plans/` breakdown tables; see [tickets-from-plans.mdc](./tickets-from-plans.mdc).
+
+## Runbooks
+
+- Full operator runbook: mistral-workflows [devops/OPERATIONS.md](https://github.com/lambdaroyal/mistral-workflows/blob/main/devops/OPERATIONS.md)
+- Host image slice: [devops/OPERATIONS.md](../../devops/OPERATIONS.md)
+- Spawn/harness options: mistral-workflows [devops/OPTIONS.md](https://github.com/lambdaroyal/mistral-workflows/blob/main/devops/OPTIONS.md)
+
+## CR reminder
+
+When a change touches **spawn**, **container env**, or **harness** behavior:
+
+- Update mistral-workflows [devops/OPTIONS.md](https://github.com/lambdaroyal/mistral-workflows/blob/main/devops/OPTIONS.md).
+- If spawn CLI flags change, update `docker-only/agentic/spawn_local_agent.sh` usage and `docker-only/agentic/README.md` here.
