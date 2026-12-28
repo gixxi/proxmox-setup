@@ -1,0 +1,107 @@
+---
+description: How to write plans and derive tickets; secrets and public-repo triage
+alwaysApply: false
+---
+
+# Plans and tickets
+
+Every ticket **must** come from an approved plan section. Do not open work-only tickets without a plan anchor (`plan-ref`).
+
+## Plan structure (required)
+
+Store plans under `design/plans/<slug>.md` (or link a plan doc in the tracker). Use this outline:
+
+1. **Goal** — one paragraph, outcome-focused.
+2. **Non-goals** — what this plan explicitly does not do.
+3. **Stack** — checkboxes from the [stack inventory](#stack-inventory); name only **roles**, not private vendors or URLs (see [Triage](#triage-public-vs-private)).
+4. **Repo boundary** — what lands in `proxmox-setup` vs `mistral-workflows` vs secrets/runtime only.
+5. **Acceptance criteria** — testable, numbered.
+6. **Ticket breakdown** — table: `ticket-id` | title | scope | plan section | depends-on.
+
+## Ticket structure (required)
+
+| Field | Rule |
+|-------|------|
+| `ticket-id` | `AREA-NNN` (e.g. `LXC-001`, `MAIL-002`) |
+| `plan-ref` | Plan file + section heading |
+| `scope` | `public-repo` or `private-runbook` |
+| `title` | Imperative, no secrets, no customer-specific hostnames |
+| `tasks` | Ordered checklist; scripts referenced by **path in repo**, not inline credentials |
+| `acceptance` | Copied or refined from plan |
+| `secrets` | Always `none-in-repo`; list **env var names** and **script flags** only |
+
+### Deriving tickets from a plan
+
+1. Finish the plan **Ticket breakdown** table before creating issues/tasks.
+2. One ticket = one deliverable PR or one private runbook step batch.
+3. If work touches secrets (IAM, API keys, tenant URLs), split: **public-repo** ticket implements hooks; **private-runbook** ticket documents runtime-only steps (not committed).
+
+## Secrets (never in tickets or commits)
+
+- No passwords, tokens, PEM keys, OAuth client secrets, or full service-account JSON in issues, plans in git, or shell history in docs.
+- No secrets on argv in committed examples; use `read -r VAR < file`, env vars, or Mistral/connector secret stores at runtime.
+- Tickets may name **variable names** (`GMAIL_SA_KEY_FILE`, `--smtp-password-file`) and **file patterns** (`*.json` in `.gitignore`), never values.
+- Log and review: redact before paste; prefer `[REDACTED]` in examples.
+
+Align with `SECURITY.md` in this repo: secrets not on the command line, in world-readable files, or in logs.
+
+## Triage: public vs private
+
+### Allowed in `proxmox-setup` (public-repo tickets)
+
+- Scripts to create and maintain **Docker** hosts and **LXC/VM** workloads on Proxmox (generic parameters: node, VMID, bridge, storage pool).
+- **Cron** job templates and wrappers that take paths/env vars for schedules and scripts.
+- Firewall, cloud-init, backup **patterns** without tenant-specific endpoints.
+- Documentation of **interfaces** (e.g. “invoke `provision_vm.sh` with `--config` file supplied at runtime”).
+
+### Not in public repos (private-runbook / scope `private-runbook`)
+
+- Which **mail provider** (e.g. Google Workspace vs Microsoft 365) or product names (**Bexio**, specific ERP).
+- **Service account IAM** roles, domain-wide delegation scopes, or “how to create the SA in console” with real project IDs.
+- Internal **URL endpoints** (Grafana, n8n, Mistral tenant URLs, webhooks).
+- Rights required for production service accounts beyond “admin follows org IAM policy”.
+
+Describe these in a password manager, internal wiki, or encrypted runbook — link from a ticket as “see private runbook MAIL-OPS” without pasting content.
+
+### `mistral-workflows` role
+
+- Orchestration and Mistral **vibe-code** / workflow definitions that **call** host scripts, not duplicate them.
+- **Env var** for script root, e.g. `PROXMOX_SETUP_SCRIPTS_DIR` pointing at a checkout of `proxmox-setup`.
+- Pass sensitive data only via **named arguments** or env vars documented in the ticket (`--google-sa-key-file`, `SMTP_HOST`); never hardcode in workflow YAML committed to git.
+
+## Stack inventory
+
+Use these labels in plans; expand implementation only in tickets that match scope.
+
+| Component | Plan label | Public-repo note |
+|-----------|------------|------------------|
+| Docker | `stack:docker` | Local/remote host setup scripts OK |
+| LXC / Proxmox | `stack:lxc` | VM/LXC lifecycle scripts OK |
+| Google mail + SA | `stack:mail-google-sa` | **Private** — ticket says “Workspace mail connector”; impl via env + SA key file |
+| Mistral Google connector | `stack:mistral-google` | Prefer official connector; else document `gcloud`/API with SA from env |
+| Microsoft 365 | `stack:mail-m365` | **Private** vendor detail; only if connector exists for Mistral |
+| SMTP fallback | `stack:mail-smtp` | Generic IMAP/SMTP search/send; host/user via env, not literals |
+| Cron | `stack:cron` | Schedules OK; secret paths via env |
+| Mistral vibe-code | `stack:mistral-vibe` | Workflows in `mistral-workflows`; no embedded secrets |
+
+## Example ticket (public-repo)
+
+```markdown
+**LXC-003** — Add refresh hook for agentic LXC template  
+- plan-ref: design/plans/agentic-host.md § Ticket breakdown  
+- scope: public-repo  
+- tasks: Extend `3_vm_provissioning/refresh_instance.sh` to accept `--env-file`; document vars in README.  
+- acceptance: Script runs in CI shellcheck; README lists env var names only.  
+- secrets: none-in-repo; `--env-file` gitignored, documented in private runbook LXC-OPS.
+```
+
+## Example ticket (private-runbook)
+
+```markdown
+**MAIL-001** — Configure Gmail API domain-wide delegation for Mistral connector  
+- plan-ref: design/plans/mail-ingest.md § Stack  
+- scope: private-runbook  
+- tasks: Operator: create SA, grant scopes, store JSON outside git, set `GMAIL_SA_KEY_FILE`.  
+- acceptance: Mistral workflow can list inbox in staging (evidence in secure channel only).  
+- secrets: none-in-repo.
+```

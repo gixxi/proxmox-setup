@@ -1,0 +1,23 @@
+---
+description: Derive all tickets from plans; follow design/rules/TICKET_HOW_TO.mdc
+alwaysApply: true
+---
+
+# Tickets from plans
+
+Before creating or editing GitHub issues, tracker tasks, or implementation todos for this Project:
+
+1. Read `design/rules/TICKET_HOW_TO.mdc` in this repo (and the sibling copy in `mistral-workflows` when work spans both).
+2. Ensure a plan exists under `design/plans/` with a **Ticket breakdown** table.
+3. Create tickets only from that table; every ticket must include `plan-ref`, `scope` (`public-repo` | `private-runbook`), and `secrets: none-in-repo`.
+
+## Repo split
+
+- **proxmox-setup**: Docker/LXC/Proxmox scripts, cron templates, generic host automation — no vendor-specific mail/ERP/IAM/URL details in commits or tickets.
+- **mistral-workflows**: Mistral vibe-code and orchestration; call proxmox scripts via `PROXMOX_SETUP_SCRIPTS_DIR` and named args/env for sensitive inputs.
+
+## Stacks
+
+When planning or ticketing, tag stack components per the inventory in `TICKET_HOW_TO.mdc` (`stack:docker`, `stack:lxc`, `stack:mail-google-sa`, `stack:mistral-google`, `stack:mail-m365`, `stack:mail-smtp`, `stack:cron`, `stack:mistral-vibe`).
+
+Never paste secret values or internal endpoints into issues, plans in git, or committed files.
