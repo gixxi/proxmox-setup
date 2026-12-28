@@ -5,7 +5,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPOS_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+PROXMOX_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 IMAGE_NAME="${IMAGE_NAME:-local-agentic:latest}"
 IDENT=""
 ENV_FILE=""
@@ -24,7 +24,7 @@ Required:
 Options:
   --env-file PATH           Env file (default: <workflows-repo>/tmp/.env/<ident>.env)
   --sa-key-file PATH        Google SA JSON (default: .../tmp/.env/<ident>-google-sa.json if present)
-  --workflows-dir PATH      Mount point source (default: sibling mistral-workflows/containers/local-agent)
+  --workflows-dir PATH      Mount source (default: mistral-workflows/containers/local-agent)
   --workload-file PATH      Optional extra env file mounted read-only
   --detach                  Run container in background (-d)
   -h, --help                This help
@@ -54,7 +54,23 @@ if [[ -z "$IDENT" ]]; then
   exit 2
 fi
 
-MW_ROOT="${MISTRAL_WORKFLOWS_ROOT:-$REPOS_ROOT/mistral-workflows}"
+resolve_mistral_workflows_root() {
+  if [[ -n "${MISTRAL_WORKFLOWS_ROOT:-}" ]]; then
+    echo "$MISTRAL_WORKFLOWS_ROOT"
+    return
+  fi
+  if [[ -d "$PROXMOX_ROOT/mistral-workflows" ]]; then
+    echo "$PROXMOX_ROOT/mistral-workflows"
+    return
+  fi
+  if [[ -d "$PROXMOX_ROOT/../mistral-workflows" ]]; then
+    echo "$(cd "$PROXMOX_ROOT/../mistral-workflows" && pwd)"
+    return
+  fi
+  echo "$PROXMOX_ROOT/mistral-workflows"
+}
+
+MW_ROOT="$(resolve_mistral_workflows_root)"
 if [[ -z "$WORKFLOWS_DIR" ]]; then
   WORKFLOWS_DIR="$MW_ROOT/containers/local-agent"
 fi
