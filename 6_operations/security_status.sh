@@ -16,6 +16,8 @@
 #     Debian kernel (DSA-6716-1, CVE-2026-139281) elsewhere       #16 #22 #24
 #   - apt version (CVE-2026-109518)                               #17
 #   - pve-manager >= 9.2.29 on Proxmox nodes (PSA-2026-00103-1)   #23
+#   - Proxmox PAM, console and qemu-server fixes on nodes
+#     (PSA-2026-00130-1, -00140-1, -00141-1, -00144-1)            #26
 #   - Rocklog firewall active; IPv6 fragment guard on hosts with a
 #     global IPv6 address (CVE-2026-139281); IPv4 IP-options guard #16 #22
 #   - services still running old libraries (needrestart)          #24 (OpenSSL)
@@ -34,6 +36,13 @@ esac
 MIN_APT_13=3.0.4          # DSA-6607-1
 MIN_APT_12=2.6.2          # DLA-4880-1
 MIN_PVE_MANAGER=9.2.29    # PSA-2026-00103-1
+# Proxmox packages, checked on nodes only: "package minimum advisory" per line.
+MIN_PVE_PKGS="
+libpve-access-control 9.2.6 PSA-2026-00140-1/-00141-1,_PAM_authentication
+spiceterm 3.4.3 PSA-2026-00144-1/CVE-2026-157312,_console_escape
+vncterm 1.9.3 PSA-2026-00144-1/CVE-2026-157312,_console_escape
+qemu-server 9.2.26 PSA-2026-00130-1,_snapshot_to_host_root
+"   # qemu-server: sources name 9.2.25 and 9.2.26; the higher one is required
 MIN_PVE_KERNEL=7.0.14-31  # CVE-2026-139281 (Proxmox staff, forum); 7.0.14-25 covered PSA-2026-00080-1
 # Debian kernels, by upstream series of the running kernel (DSA-6716-1, CVE-2026-139281).
 # The trailing "~" also accepts the bookworm backport build 6.12.122-1~deb12u1.
@@ -102,6 +111,18 @@ if [ $IS_PVE = yes ]; then
     pm=$(pkg_ver pve-manager)
     ver_ge "$pm" "$MIN_PVE_MANAGER" && ok "pve-manager $pm" \
         || fail "pve-manager $pm < $MIN_PVE_MANAGER (PSA-2026-00103-1, nfsd pre-auth RCE)"
+    while read -r pkg min why; do
+        [ -n "$pkg" ] || continue
+        why=${why//_/ }
+        v=$(pkg_ver "$pkg")
+        if [ -z "$v" ]; then
+            warn "$pkg not installed — cannot check $why"
+        elif ver_ge "$v" "$min"; then
+            ok "$pkg $v"
+        else
+            fail "$pkg $v < $min ($why)"
+        fi
+    done <<<"$MIN_PVE_PKGS"
 fi
 
 echo "-- kernel"

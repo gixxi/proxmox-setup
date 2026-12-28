@@ -21,7 +21,9 @@ scenario() {
     printf 'NAME="Debian GNU/Linux"\nVERSION_ID="%s"\nPRETTY_NAME="Debian %s (test)"\n' "$deb" "$deb" > "$WORK/os-release"
     touch "$WORK/boot/vmlinuz-$rel"
     stub uname "case \$1 in -r) echo '$rel' ;; -v) echo '$ver' ;; *) /usr/bin/uname \"\$@\" ;; esac"
-    stub dpkg-query "case \${@: -1} in apt) [ $deb = 13 ] && echo 3.0.4 || echo 2.6.2 ;; pve-manager) echo '$pm' ;; *) exit 1 ;; esac"
+    stub dpkg-query "case \${@: -1} in apt) [ $deb = 13 ] && echo 3.0.4 || echo 2.6.2 ;; pve-manager) echo '$pm' ;;
+        libpve-access-control) echo '${ACCESS_CONTROL:-9.2.6}' ;; spiceterm) echo '${SPICETERM:-3.4.3}' ;;
+        vncterm) echo 1.9.3 ;; qemu-server) echo '${QEMU_SERVER:-9.2.26}' ;; *) exit 1 ;; esac"
     [ -z "$pm" ] || stub pveversion "echo 'pve-manager/$pm/test (running kernel: $rel)'"
     stub apt "echo 'Listing... Done'"
     stub systemctl 'case $3 in rocklog-firewall.service) exit 0 ;; *) exit 3 ;; esac'
@@ -58,10 +60,16 @@ scenario debian12-backport  12 6.12.122-amd64   "$D12_BPO" "" \
     'OK    running Debian kernel 6\.12\.122-1~deb12u1 '
 scenario non-debian-kernel  13 6.18.0-custom    '#1 SMP custom' "" \
     'WARN  running kernel is not a Debian build'
-# hub22 as of 2026-12-26: pve-manager 9.3.1, kernel 7.0.14-35-pve
+# hub22 as of 2026-12-28: pve-manager 9.3.1, kernel 7.0.14-35-pve, PSA 130/140/141/144 packages
 scenario pve-hub22          13 7.0.14-35-pve    "$PVE_V" 9.3.1 \
     'OK    pve-manager 9\.3\.1' 'OK    running Proxmox kernel 7\.0\.14-35-pve' \
-    'OK    IPv4 TCP IP-options guard'
+    'OK    IPv4 TCP IP-options guard' 'OK    libpve-access-control 9\.2\.6' \
+    'OK    spiceterm 3\.4\.3' 'OK    vncterm 1\.9\.3' 'OK    qemu-server 9\.2\.26'
+SPICETERM=3.4.2 ACCESS_CONTROL=9.2.5 QEMU_SERVER=9.2.24 \
+scenario pve-old-packages   13 7.0.14-35-pve    "$PVE_V" 9.3.1 \
+    'FAIL  spiceterm 3\.4\.2 < 3\.4\.3 \(PSA-2026-00144-1/CVE-2026-157312, console escape\)' \
+    'FAIL  libpve-access-control 9\.2\.5 < 9\.2\.6 \(PSA-2026-00140-1' \
+    'FAIL  qemu-server 9\.2\.24 < 9\.2\.26'
 SS_OUT='LISTEN 0 4096 0.0.0.0:5432 0.0.0.0:*' \
 scenario postgres-exposed   13 6.12.122-1-amd64 "$D13_NEW" "" \
     'FAIL  database/admin port'
