@@ -21,6 +21,44 @@ run_as_agent() {
   fi
 }
 
+notify_lifecycle_if_configured() {
+  local phase="$1"
+  if [[ -z "${EMAIL_TO_ON_START_AND_STOP:-}" ]]; then
+    return 0
+  fi
+  if [[ ! -f /workflows/scripts/notify-lifecycle.sh ]]; then
+    echo "note: EMAIL_TO_ON_START_AND_STOP set but notify-lifecycle.sh not mounted" >&2
+    return 0
+  fi
+  bash /workflows/scripts/notify-lifecycle.sh "$phase" || \
+    echo "note: notify-lifecycle ${phase} failed (non-fatal)" >&2
+}
+
+run_supervisor_idle() {
+  local notify_stop_sent=0
+  on_supervisor_exit() {
+    if [[ "$notify_stop_sent" -eq 1 ]]; then
+      return 0
+    fi
+    notify_stop_sent=1
+    notify_lifecycle_if_configured stop || true
+  }
+
+  trap on_supervisor_exit EXIT INT TERM
+
+if [[ -f /workflows/scripts/healthcheck.sh ]]; then
+  bash /workflows/scripts/healthcheck.sh || true
+fi
+notify_lifecycle_if_configured start
+
+tail -f /dev/null &
+tail_pid=$!
+trap 'kill -TERM "$tail_pid" 2>/dev/null; wait "$tail_pid" 2>/dev/null || true; on_supervisor_exit' INT TERM
+
+wait "$tail_pid"
+on_supervisor_exit
+}
+
 case "${1:-idle}" in
   vibe-version)
     run_as_agent "$VIBE_BIN" --version
@@ -42,10 +80,7 @@ case "${1:-idle}" in
     if [[ "$(id -u)" -eq 0 ]]; then
       start_cron_if_configured
     fi
-    if [[ -f /workflows/scripts/healthcheck.sh ]]; then
-      bash /workflows/scripts/healthcheck.sh || true
-    fi
-    exec tail -f /dev/null
+    run_supervisor_idle
     ;;
   *)
     exec "$@"

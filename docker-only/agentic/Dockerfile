@@ -18,6 +18,8 @@ RUN apt-get update \
         git \
         curl \
         ca-certificates \
+        openssl \
+        python3-minimal \
         gosu \
         procps \
     && rm -rf /var/lib/apt/lists/*

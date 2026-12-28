@@ -32,6 +32,9 @@ Options:
 Secrets are never committed. Create tmp/.env/<ident>.env with MISTRAL_API_KEY before the
 first spawn that runs cron or programmatic vibe. Without a key, use:
   docker run ... local-agentic:latest vibe-version
+
+Lifecycle ramp-up email (optional): set EMAIL_TO_ON_START_AND_STOP (and SMTP_* or mounted
+Google SA) in the same env file — no extra spawn flags. Docs: mistral-workflows devops/OPERATIONS.md
 EOF
 }
 

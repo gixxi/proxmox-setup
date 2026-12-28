@@ -44,7 +44,7 @@ With secrets (create under nested `mistral-workflows/tmp/.env/` first):
 
 Sibling layout (`~/develop/mistral-workflows` next to `~/develop/proxmox-setup`) needs no `--env-file` overrides when `local-dev.env` exists in the default paths.
 
-After start, logs show the **healthcheck** block (Mistral key presence, optional API ping, GCP mount, cron file).
+After start, logs show the **healthcheck** block (Mistral key presence, optional API ping, GCP mount, cron file). When `EMAIL_TO_ON_START_AND_STOP` is set in the env file, supervisor mode also sends lifecycle **start** mail after healthcheck and **stop** mail on shutdown.
 Manual check: `docker exec agentic-local-dev /usr/local/bin/entrypoint.sh healthcheck`
 
 ### Secret files (not in git)
@@ -66,6 +66,8 @@ Install-only builds and `vibe-version` do not need these files. `spawn_local_age
 - `GOOGLE_APPLICATION_CREDENTIALS` (when SA JSON is mounted)
 - `AGENT_IDENT`
 - `EMAIL_ALLOWLIST_FILE`
+- `EMAIL_TO_ON_START_AND_STOP` (comma-separated; in `tmp/.env/<ident>.env`)
+- `EMAIL_NOTIFY_TRANSPORT`, `SMTP_*`, `GMAIL_DELEGATED_USER` — see mistral-workflows `devops/OPERATIONS.md`
 
 ### Spawn flags
 
